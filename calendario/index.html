@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Agenda del día</title>
+<script>
+  // Tema: sigue al sistema, o se fuerza con ?theme=light / ?theme=dark
+  const wanted = new URLSearchParams(location.search).get('theme');
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  const applyTheme = () => {
+    document.documentElement.dataset.theme =
+      wanted === 'light' || wanted === 'dark' ? wanted : systemDark.matches ? 'dark' : 'light';
+  };
+  applyTheme();
+  systemDark.addEventListener('change', applyTheme);
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #ffffff; --text: #2f2f2d; --muted: #72716d; --line: #e4e4e1; --soft: #f6f6f4; --now: #d93025;
+    --task: #bfe1f6; --task-text: #26475a;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #191919; --text: #e6e6e4; --muted: #9d9d99; --line: #313130; --soft: #222221; --now: #f28b82;
+    --task: #27414f; --task-text: #cfe6f3;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.5 Poppins, ui-sans-serif, -apple-system, "Segoe UI", sans-serif; padding: 8px; }
+  button, input { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+  button { cursor: pointer; }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+
+  main { height: 100%; min-height: 360px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 16px 12px; flex: none; }
+  #number { font-size: 34px; line-height: 1; font-weight: 500; font-variant-numeric: tabular-nums; }
+  h1 { font-size: 16px; font-weight: 600; line-height: 1.3; }
+  h1::first-letter { text-transform: uppercase; }
+  #month { font-size: 12px; color: var(--muted); }
+  nav { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+  nav button { height: 28px; min-width: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); }
+  nav button:hover { background: var(--soft); color: var(--text); }
+  #goToday { font-size: 12px; padding: 0 8px; }
+
+  #allDay { padding: 0 12px 8px 56px; display: grid; gap: 3px; flex: none; max-height: 104px; overflow-y: auto; }
+  .chip { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; padding: 3px 8px; border-radius: 6px; min-width: 0; }
+  .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task { background: var(--task); color: var(--task-text); }
+  .task.done span { text-decoration: line-through; }
+  .task svg { width: 14px; height: 14px; }
+
+  #scroll { flex: 1; min-height: 0; overflow-y: auto; position: relative; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  #grid { position: relative; height: calc(24 * var(--hour)); --hour: 56px; margin: 8px 0; }
+  .hour { position: absolute; left: 48px; right: 0; border-top: 1px solid var(--line); }
+  .hour span { position: absolute; right: 100%; top: -9px; width: 48px; padding-right: 8px; text-align: right; font-size: 11px; line-height: 18px; color: var(--muted); white-space: nowrap; }
+  #events { position: absolute; inset: 0 12px 0 56px; }
+  .event { position: absolute; border-radius: 6px; padding: 3px 8px; font-size: 12px; line-height: 17px; overflow: hidden; border: 1px solid var(--bg); }
+  .event b { font-weight: 500; display: block; overflow-wrap: anywhere; }
+  .event.short { padding-block: 0; display: flex; align-items: center; white-space: nowrap; }
+  .event.short b { overflow: hidden; text-overflow: ellipsis; }
+  .event.short span { flex: none; }
+  #now { position: absolute; left: 50px; right: 0; height: 2px; background: var(--now); box-shadow: 0 0 0 1px var(--bg); pointer-events: none; }
+  #now::before { content: ""; position: absolute; left: -4px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--now); }
+
+  footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); flex: none; }
+  footer button { border-radius: 4px; text-align: left; }
+  footer button:hover { color: var(--text); }
+  #copy { flex: none; color: var(--text); font-weight: 500; }
+
+  #setup { margin: auto; padding: 24px; max-width: 420px; display: grid; gap: 12px; }
+  #setup p { color: var(--muted); font-size: 13px; }
+  #setup input { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+  #setup input:focus { outline: 0; border-color: var(--text); }
+  #setup .row { display: flex; gap: 8px; }
+  #setup button { height: 36px; padding: 0 14px; border-radius: 8px; font-size: 13px; }
+  #setup .primary { background: var(--text); color: var(--bg); }
+  #setup button:not(.primary):hover { background: var(--soft); }
+  #setup .error { color: var(--now); }
+</style>
+</head>
+<body>
+<main>
+  <form id="setup" hidden>
+    <h1>Conecta tu Google Calendar</h1>
+    <p>Pega la URL de tu aplicación web de Apps Script, la que termina en /exec.</p>
+    <input id="url" aria-label="URL de Apps Script" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">
+    <p class="error" id="urlError" role="alert" hidden>Esa URL no es válida. Tiene que empezar por https://script.google.com y terminar en /exec.</p>
+    <div class="row"><button class="primary">Conectar</button><button type="button" id="demo">Ver ejemplo</button></div>
+  </form>
+
+  <header hidden>
+    <div id="number"></div>
+    <div><h1 id="day"></h1><div id="month"></div></div>
+    <nav aria-label="Cambiar de día">
+      <button id="goToday" hidden>Hoy</button>
+      <button id="prev" aria-label="Día anterior"><svg viewBox="0 0 16 16"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg></button>
+      <button id="next" aria-label="Día siguiente"><svg viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
+    </nav>
+  </header>
+  <div id="allDay" hidden></div>
+  <div id="scroll" tabindex="0" role="region" aria-label="Agenda por horas" hidden>
+    <div id="grid"><div id="events"></div><div id="now" hidden></div></div>
+  </div>
+  <footer hidden>
+    <button id="status" title="Actualizar ahora"></button>
+    <button id="copy" hidden>Copiar enlace para Notion</button>
+  </footer>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const KEY = 'notion-agenda-id';
+  const HOUR = 56, REFRESH = 60000;
+  const CIRCLE = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/>';
+
+  /* ---------- Conexión ---------- */
+  // El identificador privado va tras la # del enlace: no llega a GitHub ni está en el código
+  const readId = text => (text.match(/^https:\/\/script\.google\.com\/(?:a\/(?:macros\/)?[^/]+\/)?(?:macros\/)?s\/([\w-]{20,})\/exec/) || [])[1];
+  const validId = id => /^[\w-]{20,}$/.test(id || '') ? id : null;
+  const stored = () => { try { return validId(localStorage.getItem(KEY)); } catch { return null; } };
+  let id = null, demo = false;
+
+  function connect() {
+    const hash = location.hash.slice(1);
+    demo = hash === 'demo';
+    id = demo ? null : validId(hash) || stored();
+    const ready = demo || !!id;
+    $('setup').hidden = ready;
+    for (const el of [document.querySelector('header'), $('scroll'), document.querySelector('footer')]) el.hidden = !ready;
+    $('allDay').hidden = true;
+    $('copy').hidden = !id || window.top !== window;
+    cache.clear();
+    if (ready) show(startOf(new Date()));
+  }
+
+  $('setup').onsubmit = e => {
+    e.preventDefault();
+    const found = readId($('url').value.trim());
+    $('urlError').hidden = !!found;
+    if (!found) return;
+    try { localStorage.setItem(KEY, found); } catch { /* basta con el enlace */ }
+    location.hash = found;
+  };
+  $('demo').onclick = () => { location.hash = 'demo'; };
+  $('copy').onclick = async () => {
+    const link = location.href.split('#')[0] + '#' + id;
+    try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Enlace copiado'; }
+    catch { prompt('Copia este enlace:', link); }
+    setTimeout(() => { $('copy').textContent = 'Copiar enlace para Notion'; }, 2500);
+  };
+  addEventListener('hashchange', () => connect());
+
+  /* ---------- Fechas ---------- */
+  const startOf = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  const isToday = d => iso(d) === iso(new Date());
+  const half = d => d.getHours() < 12 ? 'am' : 'pm';
+  const bare = d => `${d.getHours() % 12 || 12}${d.getMinutes() ? ':' + String(d.getMinutes()).padStart(2, '0') : ''}`;
+  const hourText = d => bare(d) + half(d);
+  const rangeText = (a, b) => `${bare(a)}${half(a) === half(b) ? '' : half(a)} – ${hourText(b)}`;
+
+  /* ---------- Datos ---------- */
+  const cache = new Map(); // día -> { data, at }
+  let day = null, request = 0;
+
+  async function load() {
+    const target = day, key = iso(target), mine = ++request;
+    if (!cache.has(key)) $('status').textContent = 'Cargando…';
+    try {
+      let data;
+      if (demo) data = sample(target);
+      else {
+        const query = new URLSearchParams({ dia: key, desde: +target, hasta: +addDays(target, 1) });
+        const response = await fetch(`https://script.google.com/macros/s/${id}/exec?${query}`,
+          { credentials: 'omit', signal: AbortSignal.timeout(30000) });
+        data = await response.json();
+        if (data.error) throw new Error(data.error);
+      }
+      if (mine !== request) return;
+      const first = !cache.has(key);
+      cache.set(key, { data, at: new Date() });
+      render();
+      if (first) scrollToStart();
+    } catch (error) {
+      if (mine !== request) return;
+      console.warn(error);
+      status(true);
+    }
+  }
+
+  function status(failed) {
+    const saved = cache.get(iso(day));
+    const at = saved && hourText(saved.at);
+    $('status').textContent = demo ? 'Datos de ejemplo'
+      : failed ? (saved ? `Sin conexión · datos de las ${at}` : 'No se pudo leer el calendario. Reintentar')
+      : `Actualizado a las ${at}`;
+  }
+
+  function show(d) {
+    day = d;
+    $('number').textContent = d.getDate();
+    $('day').textContent = d.toLocaleDateString('es', { weekday: 'long' });
+    $('month').textContent = d.toLocaleDateString('es', { month: 'long', year: 'numeric' });
+    $('goToday').hidden = isToday(d);
+    render();
+    scrollToStart();
+    load();
+  }
+
+  /* ---------- Dibujo ---------- */
+  // Texto claro u oscuro, el que más contraste con el color del evento
+  function ink(color) {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255)
+      .map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    const light = .2126 * r + .7152 * g + .0722 * b;
+    return 1.05 / (light + .05) >= 3.4 ? '#ffffff' : '#1f1f1f';
+  }
+  const paint = (el, color) => {
+    const safe = /^#[0-9a-f]{6}$/i.test(color) ? color : '#7986cb';
+    el.style.background = safe;
+    el.style.color = ink(safe);
+  };
+
+  // Como en Google: si empiezan casi a la vez van lado a lado; si no, el posterior va encima y sangrado
+  function arrange(events) {
+    const groups = [];
+    for (const ev of events) {
+      const group = groups.find(g => g.items.some(o => ev.from < o.to) && ev.from - g.items.at(-1).from < 40);
+      if (group) { group.items.push(ev); continue; }
+      const under = groups.filter(g => g.items.some(o => ev.from < o.to));
+      groups.push({ items: [ev], depth: under.length ? Math.max(...under.map(g => g.depth)) + 1 : 0 });
+    }
+    for (const g of groups) g.items.forEach((ev, i) => Object.assign(ev, { depth: g.depth, slot: i, slots: g.items.length }));
+    return events;
+  }
+
+  function render() {
+    const saved = cache.get(iso(day)), data = saved?.data || { eventos: [], tareas: [] };
+    const minutes = ms => {
+      const d = new Date(ms);
+      return ms <= +day ? 0 : ms >= +addDays(day, 1) ? 1440 : d.getHours() * 60 + d.getMinutes();
+    };
+
+    const chips = data.eventos.filter(e => e.todoElDia).map(e => {
+      const el = document.createElement('div');
+      el.className = 'chip';
+      el.innerHTML = '<span></span>';
+      el.firstChild.textContent = el.title = e.titulo || '(Sin título)';
+      paint(el, e.color);
+      return el;
+    });
+    for (const t of data.tareas) {
+      const el = document.createElement('div');
+      el.className = 'chip task' + (t.hecha ? ' done' : '');
+      el.innerHTML = CIRCLE + (t.hecha ? '<path d="M5.5 8.2l1.8 1.7 3.4-3.7"/>' : '') + '</svg><span></span>';
+      el.lastChild.textContent = el.title = t.titulo || '(Sin título)';
+      el.setAttribute('aria-label', `Tarea ${t.hecha ? 'hecha' : 'pendiente'}: ${t.titulo}`);
+      el.setAttribute('role', 'img');
+      chips.push(el);
+    }
+    $('allDay').replaceChildren(...chips);
+    $('allDay').hidden = !chips.length;
+
+    const timed = data.eventos.filter(e => !e.todoElDia)
+      .map(e => { const from = minutes(e.inicio); return { ...e, from, to: Math.max(minutes(e.fin), from + 20) }; })
+      .sort((a, b) => a.from - b.from || b.to - a.to);
+    $('events').replaceChildren(...arrange(timed).map(e => {
+      const el = document.createElement('div'), title = document.createElement('b'), time = document.createElement('span');
+      const from = new Date(e.inicio), to = new Date(e.fin), height = (e.to - e.from) / 60 * HOUR - 1;
+      const short = height < 40;
+      el.className = 'event' + (short ? ' short' : '');
+      title.textContent = e.titulo || '(Sin título)';
+      time.textContent = short ? `, ${hourText(from)}` : rangeText(from, to);
+      el.append(title, time);
+      if (e.lugar && height > 58) {
+        const place = document.createElement('div');
+        place.textContent = e.lugar;
+        el.append(place);
+      }
+      el.title = [e.titulo, rangeText(from, to), e.lugar].filter(Boolean).join('\n');
+      const indent = Math.min(e.depth, 5) * 14;
+      el.style.cssText = `top:${e.from / 60 * HOUR}px;height:${height}px;` +
+        `left:calc(${indent}px + (100% - ${indent}px) * ${e.slot / e.slots});width:calc((100% - ${indent}px) / ${e.slots})`;
+      paint(el, e.color);
+      return el;
+    }));
+    if (saved) status(false);
+    tick();
+  }
+
+  function tick() {
+    const now = new Date();
+    $('now').hidden = !isToday(day);
+    $('now').style.top = (now.getHours() * 60 + now.getMinutes()) / 60 * HOUR + 'px';
+  }
+
+  // Hoy: una hora antes de ahora. Otros días: el primer evento, o las 7am
+  function scrollToStart() {
+    const now = new Date();
+    const first = $('events').firstElementChild?.offsetTop ?? 7 * HOUR;
+    $('scroll').scrollTop = isToday(day) ? (now.getHours() + now.getMinutes() / 60 - 1) * HOUR : first - 20;
+  }
+
+  /* ---------- Ejemplo ---------- */
+  function sample(d) {
+    const ev = (titulo, a, b, color, lugar = '') => ({ titulo, lugar, color, todoElDia: false, inicio: +d + a * 3600000, fin: +d + b * 3600000 });
+    return {
+      tareas: [{ titulo: 'Enviar factura', hecha: true }, { titulo: 'Confirmar cita', hecha: false }],
+      eventos: [
+        ev('Ejercicio', 7.5, 8.5, '#7986cb'), ev('Desayuno', 8.5, 9, '#c0ca33'), ev('Correos', 9, 9.5, '#c0ca33'),
+        ev('Trabajo profundo', 10, 14, '#f4511e'), ev('Junta de equipo', 11.5, 12.5, '#f4b9d6', 'Google Meet'),
+        ev('Planeación', 16, 18, '#0b8043'), ev('Llamada', 16, 17, '#039be5'), ev('Cena', 20, 21.5, '#7986cb')
+      ]
+    };
+  }
+
+  /* ---------- Arranque ---------- */
+  for (let h = 0; h < 24; h++) {
+    const line = document.createElement('div');
+    line.className = 'hour';
+    line.style.top = h * HOUR + 'px';
+    if (h) line.innerHTML = `<span>${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}</span>`;
+    $('grid').prepend(line);
+  }
+  $('prev').onclick = () => show(addDays(day, -1));
+  $('next').onclick = () => show(addDays(day, 1));
+  $('goToday').onclick = () => show(startOf(new Date()));
+  $('status').onclick = () => { $('status').textContent = 'Actualizando…'; load(); };
+
+  let current = iso(new Date());
+  function refresh() {
+    if (!day || document.hidden || !(demo || id)) return;
+    const now = iso(new Date());
+    // A medianoche, si estabas viendo hoy, pasa al día nuevo
+    if (now !== current) {
+      const wasToday = iso(day) === current;
+      current = now;
+      if (wasToday) return show(startOf(new Date()));
+      $('goToday').hidden = isToday(day);
+    }
+    tick();
+    load();
+  }
+  setInterval(refresh, REFRESH);
+  document.addEventListener('visibilitychange', refresh);
+
+  connect();
+</script>
+</body>
+</html>
